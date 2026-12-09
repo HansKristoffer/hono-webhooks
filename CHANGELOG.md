@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.7.0](https://github.com/HansKristoffer/hono-webhooks/compare/v0.6.0...v0.7.0) (2026-12-09)
+
+
+### ⚠ BREAKING CHANGES
+
+* omit body and query from event summaries by default and require verify on GET webhooks ([#26](https://github.com/HansKristoffer/hono-webhooks/issues/26))
+
+### Features
+
+* omit body and query from event summaries by default and require verify on GET webhooks ([#26](https://github.com/HansKristoffer/hono-webhooks/issues/26)) ([1a28c32](https://github.com/HansKristoffer/hono-webhooks/commit/1a28c323e6079b28e03f9b883d0f9c2640cfa2a0))
+
 ## [0.6.0](https://github.com/HansKristoffer/hono-webhooks/compare/v0.5.1...v0.6.0) (2026-11-12)
 
 

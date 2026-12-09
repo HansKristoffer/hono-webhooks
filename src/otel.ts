@@ -76,7 +76,10 @@ export interface OtelWebhooksOptions<E extends Env = any> {
 	meter?: Meter
 	/** Routes that get a span but no metrics, e.g. `['/health']`. */
 	ignoreRoutes?: readonly string[]
-	/** What `call` keeps of the request, as for `summarizeEvent`. */
+	/**
+	 * What `call` keeps of the request, passed to `summarizeEvent`.
+	 * Defaults to omitting `body`, `response`, `query` and `headers`.
+	 */
 	summary?: SummaryOptions
 	/**
 	 * Called after every request, ignored routes included (`call.ignored`),

@@ -6,7 +6,7 @@ import { shopify } from '../dist/signatures.js'
 // A plain array: the CLI builds the app itself.
 export const webhooks = [
 	defineWebhook(
-		{ method: 'GET', path: '/health', description: 'Liveness' },
+		{ method: 'GET', path: '/health', verify: false, description: 'Liveness' },
 		() => ({ ok: true })
 	),
 	defineWebhook(

@@ -37,9 +37,8 @@ app.route('/webhooks', createWebhooks([orderPaid]))
 - **Signed webhooks built in, and required.** `verify` checks the signature
   on the raw body before anything is parsed, with ready-made verifiers and
   signers for Stripe, GitHub, Meta, Shopify, Svix, Twilio, HubSpot, Infisical,
-  shared secrets and any HMAC scheme. A webhook that takes a body must have a
-  `verify`, or say `verify: false`. `rawBody` is always passed to the handler
-  too.
+  shared secrets and any HMAC scheme. Every webhook must have a `verify`, or
+  say `verify: false`. `rawBody` is always passed to the handler too.
 - **Bounded bodies.** Bodies over 1 MiB answer 413 before they are read.
 - **Plain Hono.** `createWebhooks` returns a Hono app. Handlers get the Hono
   context `c`, Hono middleware works, `HTTPException` works, and it runs on
@@ -68,6 +67,7 @@ app.route('/webhooks', createWebhooks([orderPaid]))
 - [Testing](#testing)
 - [CLI](#cli)
 - [API reference](#api-reference)
+- [Upgrading to 0.7](#upgrading-to-07)
 - [Upgrading to 0.6](#upgrading-to-06)
 - [Upgrading from 0.1](#upgrading-from-01)
 - [Migrating from `createHttpRoute`](#migrating-from-createhttproute)
@@ -121,7 +121,7 @@ export const updateItem = defineWebhook(
 | `query`       | Standard Schema                                               | Validates the query string as `Record<string, string>`.                                                 |
 | `headers`     | Standard Schema                                               | Validates headers as `Record<string, string>` with **lower-case** names.                                |
 | `body`        | Standard Schema                                               | Validates the parsed body (see [Body parsing](#body-parsing)).                                          |
-| `verify`      | `({ c, rawBody, headers, fail }) => boolean \| Promise<boolean>`, or `false` | Checks the signature before the body is parsed. Required for every method but `GET`; `false` means public on purpose (see [Signature verification](#signature-verification)). |
+| `verify`      | `({ c, rawBody, headers, fail }) => boolean \| Promise<boolean>`, or `false` | Checks the signature before the body is parsed. Required for every webhook, including `GET`; `false` means public on purpose (see [Signature verification](#signature-verification)). |
 | `maxBodyBytes` | `number`                                                     | Overrides the app's body limit for this webhook (see [Mounting](#mounting)).                             |
 | `response`    | Standard Schema                                               | Types the handler's return value and checks it at runtime (see [Return values](#return-values)).        |
 | `bodyType`    | `'auto' \| 'json' \| 'form' \| 'text'`                        | How to parse the body. Default `'auto'`.                                                                |
@@ -135,7 +135,7 @@ Schemas can transform: the handler receives the schema's **output**, so
 Without a `params` schema, the path gives the types:
 
 ```ts
-defineWebhook({ method: 'GET', path: '/repos/:owner/:repo/:ref?' }, ({ params }) => {
+defineWebhook({ method: 'GET', path: '/repos/:owner/:repo/:ref?', verify: false }, ({ params }) => {
 	params.owner // string
 	params.ref // string | undefined
 	params.nope // type error
@@ -216,22 +216,20 @@ When `verify` returns anything but `true`, the answer is
 
 ### Every webhook says how it is authenticated
 
-`verify` is required for every method except `GET`. `createWebhooks` throws
-at startup for a webhook that has none:
+`verify` is required for every webhook, including `GET`. Omitting it is a
+TypeScript error, and `createWebhooks` also throws at startup:
 
 ```text
 hono-webhooks: POST /update-secrets has no verify. Pass a verify function, or verify: false if it is public on purpose.
 ```
 
-Pass `verify: false` for a webhook that really is public, such as a device
-that cannot sign or a beacon. `describeWebhooks` reports it as
-`verified: false` and `hono-webhooks list` prints `public (verify: false)`.
-`GET` webhooks (health checks, provider URL challenges, OAuth callbacks) may
-leave `verify` out.
+Pass `verify: false` for a webhook that really is public, such as a health
+check, a device that cannot sign, or a beacon. `describeWebhooks` reports it
+as `verified: false` and `hono-webhooks list` prints `public (verify: false)`.
 
 A check that is not a signature still belongs in `verify`: an API key, an
-OAuth `state`, a channel token. That keeps unauthenticated callers at 401
-before any schema runs.
+OAuth `state`, a channel token, or a provider challenge token on a `GET`
+callback. That keeps unauthenticated callers at 401 before any schema runs.
 
 ### Schemes
 
@@ -512,7 +510,7 @@ summarizeEvent(event)
 //   durationMs: 1.37,                // rounded to two decimals
 //   ip: '203.0.113.9',               // x-forwarded-for, x-real-ip or cf-connecting-ip
 //   userAgent: 'Shopify-Captain-Hook',
-//   params: { id: '42' }, query: {}, body: null, response: null,
+//   params: { id: '42' }, query: null, body: null, response: null,
 //   error: null,                     // or { name, message, stack }; null when validation is set
 //   validation: {
 //     target: 'body',
@@ -523,18 +521,19 @@ summarizeEvent(event)
 ```
 
 - Missing values are `null`, never `undefined`.
-- Request headers are left out on purpose, because they carry signatures and
-  credentials.
+- **Safe by default:** `body`, `response`, `query` and `headers` are omitted
+  unless you opt in (`body: false`, `query: false`, `headers: []`). Webhook
+  bodies often carry customer PII or replayable signed tokens, query strings
+  can carry OAuth authorization codes or grant tokens, and headers carry
+  signatures and credentials.
 
-The summary keeps the parsed body, the response and the query string.
-Webhook bodies are often customer data and query strings can carry tokens,
-so choose what to keep before storing it:
+Opt into only the fields you want to log or store:
 
 ```ts
 summarizeEvent(event, {
-	body: false, // body and response become null
-	query: false, // query becomes null
-	headers: ['x-github-delivery', 'svix-id'] // kept as `headers`, lower-case
+	body: true, // keep parsed body and response (default: false)
+	query: true, // keep query string (default: false)
+	headers: ['x-github-delivery', 'svix-id'] // kept as `headers`, lower-case (default: omitted)
 })
 ```
 
@@ -706,7 +705,8 @@ createWebhooks(webhooks, {
 	logErrors: false, // errors are stored below instead
 	onEvent: async (e) => {
 		if (e.route === '/health') return
-		const call = summarizeEvent(e, { body: false, headers: ['x-github-delivery'] })
+		// body, response, query and headers are omitted by default; opt into safe headers
+		const call = summarizeEvent(e, { headers: ['x-github-delivery'] })
 		await db.insert(webhookCalls).values({
 			...call,
 			errorMessage: call.error?.message ?? null,
@@ -734,10 +734,10 @@ createWebhooks(webhooks, {
 		ignoreRoutes: ['/health'],
 		// one `webhook.completed` log per request, with the request's span
 		logger: (span) => createLogger({ span }),
-		// what `call` keeps, as for summarizeEvent
-		summary: { body: false },
+		// body, response, query and headers are omitted by default; opt in via `summary`
+		summary: { headers: ['x-github-delivery'] },
 		onWebhookCall(call, event) {
-			// `call` is summarizeEvent(event) plus `level`, `outcome` and
+			// `call` is summarizeEvent(event, summary) plus `level`, `outcome` and
 			// `ignored`; the request's span is active here
 			if (call.ignored) return
 			storeCall(call)
@@ -1018,6 +1018,19 @@ Use `Webhook` to type a list: `const all: Webhook<AppEnv>[] = [a, b]`.
 path, so an OAuth redirect or a provider subscription URL is built from the
 definition instead of typed twice. It is relative to the mount point; add
 your origin and prefix.
+
+## Upgrading to 0.7
+
+- **`verify` is now required on `GET` webhooks too (and required in TypeScript).**
+  Every webhook definition must pass a `verify` function or explicit
+  `verify: false` if the endpoint is intentionally public (for example,
+  `/health`). Move OAuth `state`, token, or signature checks on `GET`
+  callbacks into `verify`.
+- **`summarizeEvent` (and `otelWebhooks`) omits `body`, `response` and `query` by default.**
+  Both `SummaryOptions.body` and `SummaryOptions.query` now default to `false`
+  so customer PII, OAuth authorization codes, grant tokens and signed payloads
+  are not retained in `onEvent` / `onWebhookCall` logs by accident. Opt in
+  explicitly with `{ body: true }` and/or `{ query: true }` when needed.
 
 ## Upgrading to 0.6
 

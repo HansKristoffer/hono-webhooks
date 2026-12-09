@@ -39,9 +39,12 @@ const collectEvents = () => {
 const silenceConsoleError = () =>
 	spyOn(console, 'error').mockImplementation(() => {})
 
-const health = defineWebhook({ method: 'GET', path: '/health' }, () => ({
-	status: 'ok'
-}))
+const health = defineWebhook(
+	{ method: 'GET', verify: false, path: '/health' },
+	() => ({
+		status: 'ok'
+	})
+)
 
 describe('routing', () => {
 	test('matches a static route', async () => {
@@ -71,7 +74,7 @@ describe('routing', () => {
 
 	test('dispatches the same path by method', async () => {
 		const get = defineWebhook(
-			{ method: 'GET', path: '/items/:id' },
+			{ method: 'GET', verify: false, path: '/items/:id' },
 			() => 'get'
 		)
 		const put = defineWebhook(
@@ -91,12 +94,15 @@ describe('routing', () => {
 
 	test('static routes win over dynamic ones regardless of order', async () => {
 		const dynamic = defineWebhook(
-			{ method: 'GET', path: '/users/:id' },
+			{ method: 'GET', verify: false, path: '/users/:id' },
 			({ params }) => ({ id: params.id })
 		)
-		const me = defineWebhook({ method: 'GET', path: '/users/me' }, () => ({
-			me: true
-		}))
+		const me = defineWebhook(
+			{ method: 'GET', verify: false, path: '/users/me' },
+			() => ({
+				me: true
+			})
+		)
 		const res = await mount([dynamic, me]).request('/webhooks/users/me')
 		expect(await res.json()).toEqual({ me: true })
 	})
@@ -123,7 +129,7 @@ describe('routing', () => {
 describe('params', () => {
 	test('extracts and decodes path params', async () => {
 		const route = defineWebhook(
-			{ method: 'GET', path: '/users/:userId/posts/:postId' },
+			{ method: 'GET', verify: false, path: '/users/:userId/posts/:postId' },
 			({ params }) => params
 		)
 		const res = await mount([route]).request(
@@ -136,6 +142,7 @@ describe('params', () => {
 		const route = defineWebhook(
 			{
 				method: 'GET',
+				verify: false,
 				path: '/items/:id',
 				params: z.object({ id: z.coerce.number().int() })
 			},
@@ -158,6 +165,7 @@ describe('query', () => {
 	const search = defineWebhook(
 		{
 			method: 'GET',
+			verify: false,
 			path: '/search',
 			query: z.object({ q: z.string(), limit: z.coerce.number().default(10) })
 		},
@@ -179,7 +187,7 @@ describe('query', () => {
 
 	test('passes the raw query without a schema', async () => {
 		const route = defineWebhook(
-			{ method: 'GET', path: '/q' },
+			{ method: 'GET', verify: false, path: '/q' },
 			({ query }) => query
 		)
 		const res = await mount([route]).request('/webhooks/q?a=1&b=2')
@@ -191,6 +199,7 @@ describe('headers', () => {
 	const protectedRoute = defineWebhook(
 		{
 			method: 'GET',
+			verify: false,
 			path: '/protected',
 			headers: z.object({ authorization: z.string() })
 		},
@@ -348,7 +357,7 @@ describe('body', () => {
 describe('responses', () => {
 	test('passes a Response through', async () => {
 		const route = defineWebhook(
-			{ method: 'GET', path: '/custom' },
+			{ method: 'GET', verify: false, path: '/custom' },
 			() => new Response('Created', { status: 201 })
 		)
 		const res = await mount([route]).request('/webhooks/custom')
@@ -383,6 +392,7 @@ describe('responses', () => {
 		const route = defineWebhook(
 			{
 				method: 'GET',
+				verify: false,
 				path: '/bad',
 				response: z.object({ id: z.number() })
 			},
@@ -399,9 +409,12 @@ describe('responses', () => {
 describe('errors', () => {
 	test('a throwing handler answers 500 and logs', async () => {
 		const log = silenceConsoleError()
-		const route = defineWebhook({ method: 'GET', path: '/boom' }, () => {
-			throw new Error('Something went wrong')
-		})
+		const route = defineWebhook(
+			{ method: 'GET', verify: false, path: '/boom' },
+			() => {
+				throw new Error('Something went wrong')
+			}
+		)
 		const res = await mount([route]).request('/webhooks/boom')
 		expect(res.status).toBe(500)
 		expect(await res.json()).toEqual({ error: 'Internal Server Error' })
@@ -410,9 +423,12 @@ describe('errors', () => {
 	})
 
 	test('HTTPException keeps its status', async () => {
-		const route = defineWebhook({ method: 'GET', path: '/teapot' }, () => {
-			throw new HTTPException(418, { message: 'Short and stout' })
-		})
+		const route = defineWebhook(
+			{ method: 'GET', verify: false, path: '/teapot' },
+			() => {
+				throw new HTTPException(418, { message: 'Short and stout' })
+			}
+		)
 		const res = await mount([route]).request('/webhooks/teapot')
 		expect(res.status).toBe(418)
 		expect(await res.json()).toEqual({ error: 'Short and stout' })
@@ -479,9 +495,12 @@ describe('onEvent', () => {
 	test('reports validation failures, errors, 404 and 405', async () => {
 		silenceConsoleError()
 		const { events, onEvent } = collectEvents()
-		const boom = defineWebhook({ method: 'GET', path: '/boom' }, () => {
-			throw new Error('boom')
-		})
+		const boom = defineWebhook(
+			{ method: 'GET', verify: false, path: '/boom' },
+			() => {
+				throw new Error('boom')
+			}
+		)
 		const typed = defineWebhook(
 			{
 				method: 'POST',
@@ -568,7 +587,7 @@ describe('createWebhookFactory', () => {
 		}
 		const wh = createWebhookFactory<AppEnv>()
 		const route = wh.defineWebhook(
-			{ method: 'GET', path: '/env' },
+			{ method: 'GET', verify: false, path: '/env' },
 			({ c }) => ({
 				secret: c.env.SECRET,
 				requestId: c.var.requestId
@@ -590,7 +609,7 @@ describe('createWebhookFactory', () => {
 // Compile-time checks: `bun run typecheck` fails if inference regresses.
 export const typeChecks = [
 	defineWebhook(
-		{ method: 'GET', path: '/a/:id/:slug?' },
+		{ method: 'GET', verify: false, path: '/a/:id/:slug?' },
 		({ params, query, headers, body }) => {
 			const id: string = params.id
 			const slug: string | undefined = params.slug
@@ -613,13 +632,28 @@ export const typeChecks = [
 		({ body }) => ({ ok: body.n > 0 })
 	),
 	defineWebhook(
-		{ method: 'GET', path: '/b2', response: z.object({ ok: z.boolean() }) },
+		{
+			method: 'GET',
+			verify: false,
+			path: '/b2',
+			response: z.object({ ok: z.boolean() })
+		},
 		// @ts-expect-error response must match its schema
 		() => ({ ok: 'yes' })
 	),
 	defineWebhook(
 		// @ts-expect-error HEAD is served by GET routes
-		{ method: 'HEAD', path: '/c' },
+		{ method: 'HEAD', verify: false, path: '/c' },
+		() => {}
+	),
+	defineWebhook(
+		// @ts-expect-error verify is required on GET webhooks too
+		{ method: 'GET', path: '/missing-get-verify' },
+		() => {}
+	),
+	defineWebhook(
+		// @ts-expect-error verify is required on POST webhooks
+		{ method: 'POST', path: '/missing-post-verify' },
 		() => {}
 	)
 ]
@@ -695,9 +729,12 @@ describe('events', () => {
 
 	test('logErrors: false keeps the default 500 without console.error', async () => {
 		const log = silenceConsoleError()
-		const boom = defineWebhook({ method: 'GET', path: '/boom' }, () => {
-			throw new Error('boom')
-		})
+		const boom = defineWebhook(
+			{ method: 'GET', verify: false, path: '/boom' },
+			() => {
+				throw new Error('boom')
+			}
+		)
 		const res = await mount([boom], { logErrors: false }).request(
 			'/webhooks/boom'
 		)
@@ -751,7 +788,7 @@ describe('events', () => {
 			ip: '203.0.113.9',
 			userAgent: 'Shopify-Captain-Hook',
 			params: { id: '1' },
-			query: { x: '1' },
+			query: null,
 			body: null,
 			response: null,
 			validation: {
@@ -766,6 +803,8 @@ describe('events', () => {
 			name: 'TypeError',
 			message: 'db down'
 		})
+		expect(failed?.body).toBeNull()
+		expect(failed?.query).toBeNull()
 		expect(failed?.validation).toBeNull()
 		expect(JSON.parse(JSON.stringify(failed))).toEqual(failed)
 		expect(
@@ -787,7 +826,12 @@ describe('describeWebhooks', () => {
 		() => ({ ok: true })
 	)
 	const valibot = defineWebhook(
-		{ method: 'GET', path: '/v', query: v.object({ q: v.string() }) },
+		{
+			method: 'GET',
+			verify: false,
+			path: '/v',
+			query: v.object({ q: v.string() })
+		},
 		() => {}
 	)
 
@@ -887,12 +931,44 @@ describe('testWebhook', () => {
 })
 
 describe('verify is required', () => {
-	test('a non-GET webhook without verify fails at startup', () => {
-		const open = defineWebhook({ method: 'POST', path: '/open' }, () => {})
-		expect(() => createWebhooks([open])).toThrow(
+	test('any webhook without verify fails at startup, including GET', () => {
+		// @ts-expect-error verify is required at compile time too
+		const openPost = defineWebhook({ method: 'POST', path: '/open' }, () => {})
+		const openGet = defineWebhook(
+			// @ts-expect-error verify is required at compile time too
+			{ method: 'GET', path: '/callback' },
+			() => {}
+		)
+		expect(() => createWebhooks([openPost])).toThrow(
 			'hono-webhooks: POST /open has no verify. Pass a verify function, or verify: false if it is public on purpose.'
 		)
+		expect(() => createWebhooks([openGet])).toThrow(
+			'hono-webhooks: GET /callback has no verify. Pass a verify function, or verify: false if it is public on purpose.'
+		)
 		expect(() => createWebhooks([health])).not.toThrow()
+	})
+
+	test('verify works on GET webhooks before query validation', async () => {
+		const callback = defineWebhook(
+			{
+				method: 'GET',
+				path: '/oauth/callback',
+				verify: ({ c, fail }) =>
+					c.req.query('state') === 'expected' || fail('invalid state'),
+				query: z.object({ code: z.string(), state: z.string() })
+			},
+			({ query }) => ({ code: query.code })
+		)
+		const app = createWebhooks([callback])
+		// Bad/missing state gets 401 before the missing `code` query param triggers 400.
+		const unauth = await app.request('/oauth/callback')
+		expect(unauth.status).toBe(401)
+		expect(await unauth.json()).toEqual({ error: 'Invalid signature' })
+
+		const ok = await app.request('/oauth/callback?code=abc&state=expected')
+		expect(ok.status).toBe(200)
+		expect(await ok.json()).toEqual({ code: 'abc' })
+		expect(describeWebhooks([callback])[0]?.verified).toBe(true)
 	})
 
 	test('verify: false is public and described as unverified', async () => {
@@ -900,11 +976,18 @@ describe('verify is required', () => {
 			{ method: 'POST', path: '/open', verify: false },
 			() => 'ok'
 		)
-		const res = await createWebhooks([open]).request('/open', {
-			method: 'POST'
-		})
+		const openGet = defineWebhook(
+			{ method: 'GET', path: '/open-get', verify: false },
+			() => 'ok'
+		)
+		const app = createWebhooks([open, openGet])
+		const res = await app.request('/open', { method: 'POST' })
 		expect(await res.text()).toBe('ok')
-		expect(describeWebhooks([open])[0]?.verified).toBe(false)
+		expect(await (await app.request('/open-get')).text()).toBe('ok')
+		expect(describeWebhooks([open, openGet]).map((d) => d.verified)).toEqual([
+			false,
+			false
+		])
 	})
 
 	test('fail(reason) reaches onEvent but not the response', async () => {
@@ -980,42 +1063,75 @@ describe('body limit', () => {
 })
 
 describe('summarizeEvent options', () => {
-	test('drops the body and query, keeps named headers', async () => {
+	test('omits body, response, query and headers by default, and opts in per field', async () => {
 		const { events, onEvent } = collectEvents()
 		const hook = defineWebhook(
 			{ method: 'POST', path: '/s', verify: false },
 			() => ({ secret: 'reply' })
 		)
-		await createWebhooks([hook], { onEvent }).request('/s?token=t', {
-			...post({ card: '4242' }),
-			headers: {
-				'content-type': 'application/json',
-				'x-github-delivery': 'd-1',
-				authorization: 'secret'
+		await createWebhooks([hook], { onEvent }).request(
+			'/s?code=oauth_code&token=grant_token',
+			{
+				...post({ card: '4242', jwt: 'eyJhbGciOi...' }),
+				headers: {
+					'content-type': 'application/json',
+					'x-github-delivery': 'd-1',
+					authorization: 'secret'
+				}
 			}
-		})
+		)
 		const [event] = events
 		if (!event) throw new Error('no event')
-		expect(summarizeEvent(event)).not.toHaveProperty('headers')
-		expect(
-			summarizeEvent(event, {
-				body: false,
-				query: false,
-				headers: ['x-github-delivery', 'x-missing']
-			})
-		).toMatchObject({
+
+		const defaultSummary = summarizeEvent(event)
+		expect(defaultSummary).toMatchObject({
 			body: null,
 			response: null,
-			query: null,
+			query: null
+		})
+		expect(defaultSummary).not.toHaveProperty('headers')
+		const serialized = JSON.stringify(defaultSummary)
+		expect(serialized).not.toContain('oauth_code')
+		expect(serialized).not.toContain('grant_token')
+		expect(serialized).not.toContain('4242')
+		expect(serialized).not.toContain('reply')
+		expect(serialized).not.toContain('secret')
+
+		expect(summarizeEvent(event, { query: true })).toMatchObject({
+			body: null,
+			response: null,
+			query: { code: 'oauth_code', token: 'grant_token' }
+		})
+
+		expect(summarizeEvent(event, { body: true })).toMatchObject({
+			body: { card: '4242', jwt: 'eyJhbGciOi...' },
+			response: { secret: 'reply' },
+			query: null
+		})
+
+		const optInAll = summarizeEvent(event, {
+			body: true,
+			query: true,
+			headers: ['x-github-delivery', 'x-missing']
+		})
+		expect(optInAll).toMatchObject({
+			body: { card: '4242', jwt: 'eyJhbGciOi...' },
+			response: { secret: 'reply' },
+			query: { code: 'oauth_code', token: 'grant_token' },
 			headers: { 'x-github-delivery': 'd-1' }
 		})
+		expect(optInAll.headers).not.toHaveProperty('authorization')
 	})
 })
 
 describe('webhookPath', () => {
 	test('fills params into the pattern', () => {
 		const callback = defineWebhook(
-			{ method: 'GET', path: '/channels/:provider/callback/:step?' },
+			{
+				method: 'GET',
+				verify: false,
+				path: '/channels/:provider/callback/:step?'
+			},
 			() => {}
 		)
 		expect(webhookPath(callback, { provider: 'a b' })).toBe(

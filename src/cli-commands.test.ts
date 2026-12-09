@@ -8,7 +8,7 @@ import { shopify } from './signatures'
 // module returns it from the cache, so these exports are the fixture.
 export const webhooks = [
 	defineWebhook(
-		{ method: 'GET', path: '/health', description: 'Liveness' },
+		{ method: 'GET', path: '/health', verify: false, description: 'Liveness' },
 		() => ({ ok: true })
 	),
 	defineWebhook(
@@ -151,6 +151,7 @@ test('list', async () => {
 	expect(await run(self, 'list')).toEqual({
 		code: 0,
 		stdout: `GET     /health  Liveness
+        public (verify: false)
 POST    /orders/:id
         validates body, signature
 POST    /beacon

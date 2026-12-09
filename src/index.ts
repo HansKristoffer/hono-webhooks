@@ -105,12 +105,12 @@ export interface WebhookConfig<
 	 * Checks the signature right after routing, before anything is validated
 	 * or parsed. Returning `false` answers `401 { error: 'Invalid signature' }`.
 	 *
-	 * Required for every method but `GET`: pass `false` for a webhook that is
-	 * public on purpose, or `createWebhooks` throws.
+	 * Required for every webhook, including `GET`: pass `false` for a webhook
+	 * that is public on purpose, or `createWebhooks` throws.
 	 *
 	 * @example verify: shopify.verify((c) => c.env.SHOPIFY_SECRET)
 	 */
-	verify?: Verify<E> | false
+	verify: Verify<E> | false
 	/** Overrides `WebhooksOptions.maxBodyBytes` for this webhook. */
 	maxBodyBytes?: number
 	/**
@@ -358,7 +358,7 @@ function makeCreateWebhooks<E extends Env>() {
 		const methodsByPath = new Map<string, WebhookMethod[]>()
 
 		for (const { config } of webhooks) {
-			if (config.method !== 'GET' && config.verify === undefined) {
+			if (config.verify !== false && typeof config.verify !== 'function') {
 				throw new Error(
 					`hono-webhooks: ${config.method} ${config.path} has no verify. Pass a verify function, or verify: false if it is public on purpose.`
 				)
@@ -555,7 +555,7 @@ export const defineWebhook = makeDefineWebhook<any>()
  * Builds a Hono app that serves the webhooks. Mount it under a prefix:
  * `app.route('/webhooks', createWebhooks([...]))`. Unknown paths below the
  * prefix answer 404, known paths with the wrong method answer 405. Throws
- * for a duplicate route and for a non-GET webhook without `verify`.
+ * for a duplicate route and for a webhook without `verify`.
  */
 export const createWebhooks = makeCreateWebhooks<any>()
 
@@ -623,11 +623,11 @@ export interface WebhookEventSummary {
 	} | null
 }
 
-/** What `summarizeEvent` keeps. Defaults keep everything but headers. */
+/** What `summarizeEvent` keeps. Sensitive parts (`body`, `response`, `query`, `headers`) are omitted by default. */
 export interface SummaryOptions {
-	/** `false` sets `body` and `response` to `null`. @default true */
+	/** `true` keeps `body` and `response`; otherwise both are `null`. @default false */
 	body?: boolean
-	/** `false` sets `query` to `null`. @default true */
+	/** `true` keeps `query`; otherwise it is `null`. @default false */
 	query?: boolean
 	/**
 	 * Request headers to keep, lower-case, e.g. a delivery id such as
@@ -637,18 +637,20 @@ export interface SummaryOptions {
 }
 
 /**
- * Flattens an event for logging or storage. Request headers are left out
- * unless named in `options.headers`: they carry signatures and credentials.
+ * Flattens an event for logging or storage. `body`, `response`, `query` and
+ * `headers` are omitted by default because they can carry customer PII,
+ * OAuth codes, tokens or signatures; opt in per field via `options`.
  *
  * @example
- * onEvent: (e) => db.insert(webhookCalls).values(summarizeEvent(e, { body: false }))
+ * onEvent: (e) => db.insert(webhookCalls).values(summarizeEvent(e, { headers: ['x-github-delivery'] }))
  */
 export function summarizeEvent(
 	event: WebhookEvent,
 	options: SummaryOptions = {}
 ): WebhookEventSummary {
 	const { c, error, validation } = event
-	const keepBody = options.body ?? true
+	const keepBody = options.body === true
+	const keepQuery = options.query === true
 	const headers: Record<string, string> = {}
 	for (const name of options.headers ?? []) {
 		const value = c.req.header(name)
@@ -667,7 +669,7 @@ export function summarizeEvent(
 			null,
 		userAgent: c.req.header('user-agent') ?? null,
 		params: event.params ?? null,
-		query: options.query === false ? null : (event.query ?? null),
+		query: keepQuery ? (event.query ?? null) : null,
 		...(options.headers && { headers }),
 		body: keepBody ? (event.body ?? null) : null,
 		response: keepBody ? (event.response ?? null) : null,

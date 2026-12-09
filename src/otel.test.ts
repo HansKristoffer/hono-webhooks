@@ -28,7 +28,9 @@ class TestReader extends MetricReader {
 }
 
 const webhooks = [
-	defineWebhook({ method: 'GET', path: '/health' }, () => ({ ok: true })),
+	defineWebhook({ method: 'GET', verify: false, path: '/health' }, () => ({
+		ok: true
+	})),
 	defineWebhook(
 		{
 			method: 'POST',
@@ -180,18 +182,55 @@ describe('otelWebhooks', () => {
 		expect(calls[0]?.[1].route).toBe('/health')
 	})
 
-	test('summary options shape the call', async () => {
+	test('omits body, response, query and headers by default', async () => {
 		const calls: WebhookCall[] = []
 		const { app } = setup({
-			summary: { body: false },
 			onWebhookCall: (call) => void calls.push(call)
 		})
-		await app.request('/webhooks/orders/42', post({ total: 1 }))
+		await app.request('/webhooks/orders/42?code=oauth-secret', {
+			...post({ total: 1 }),
+			headers: {
+				'content-type': 'application/json',
+				authorization: 'Bearer top-secret',
+				'x-delivery-id': 'del_1'
+			}
+		})
 		expect(calls[0]).toMatchObject({
 			ignored: false,
+			params: { id: '42' },
+			query: null,
 			body: null,
 			response: null
 		})
+		expect(calls[0]).not.toHaveProperty('headers')
+		const serialized = JSON.stringify(calls[0])
+		expect(serialized).not.toContain('oauth-secret')
+		expect(serialized).not.toContain('top-secret')
+		expect(serialized).not.toContain('del_1')
+	})
+
+	test('summary options opt into body, query and named headers', async () => {
+		const calls: WebhookCall[] = []
+		const { app } = setup({
+			summary: { body: true, query: true, headers: ['x-delivery-id'] },
+			onWebhookCall: (call) => void calls.push(call)
+		})
+		await app.request('/webhooks/orders/42?trace=abc', {
+			...post({ total: 1 }),
+			headers: {
+				'content-type': 'application/json',
+				authorization: 'Bearer top-secret',
+				'x-delivery-id': 'del_1'
+			}
+		})
+		expect(calls[0]).toMatchObject({
+			ignored: false,
+			query: { trace: 'abc' },
+			body: { total: 1 },
+			response: { id: '42' },
+			headers: { 'x-delivery-id': 'del_1' }
+		})
+		expect(JSON.stringify(calls[0])).not.toContain('top-secret')
 	})
 
 	test('onWebhookCall gets the level and outcome', async () => {
